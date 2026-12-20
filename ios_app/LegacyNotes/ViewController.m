@@ -88,11 +88,15 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     [self.headerCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-12-[sts(>=24)]-12-|" options:0 metrics:nil views:hViews]];
     [self.headerCard addConstraint:[NSLayoutConstraint constraintWithItem:self.statusDot attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1.0 constant:10.0]];
 
-    // 4 botones principales: Grabar, Guardar Transcrip, Copiar, Limpiar
-    self.btnRecord = [self makeButtonWithTitle:@"Grabar" color:[UIColor colorWithRed:0.90 green:0.22 blue:0.21 alpha:1.0]];
+    // 4 botones principales: Grabar (#FF7F76), Guardar Transcrip (#12B7A4), Copiar, Limpiar
+    UIColor *salmonSashimi = [UIColor colorWithRed:(255.0/255.0) green:(127.0/255.0) blue:(118.0/255.0) alpha:1.0];
+    UIColor *turquoiseTopaz = [UIColor colorWithRed:(18.0/255.0) green:(183.0/255.0) blue:(164.0/255.0) alpha:1.0];
+    UIColor *melrose = [UIColor colorWithRed:(189.0/255.0) green:(183.0/255.0) blue:(219.0/255.0) alpha:1.0];
+
+    self.btnRecord = [self makeButtonWithTitle:@"Grabar" color:salmonSashimi];
     [self.btnRecord addTarget:self action:@selector(toggleRecord) forControlEvents:UIControlEventTouchUpInside];
 
-    self.btnTranscribe = [self makeButtonWithTitle:@"Guardar Transcrip" color:[UIColor colorWithRed:0.15 green:0.39 blue:0.92 alpha:1.0]];
+    self.btnTranscribe = [self makeButtonWithTitle:@"Guardar Transcrip" color:turquoiseTopaz];
     [self.btnTranscribe addTarget:self action:@selector(transcribeAndSave) forControlEvents:UIControlEventTouchUpInside];
 
     self.btnCopyText = [self makeButtonWithTitle:@"Copiar" color:[UIColor colorWithRed:0.29 green:0.33 blue:0.41 alpha:1.0]];
@@ -115,18 +119,20 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     row2.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:row2];
 
-    // Selector limpio: Texto | Lapiz
-    self.modeSegment = [[UISegmentedControl alloc] initWithItems:@[@"Texto", @"Lapiz"]];
+    // Selector limpio: Texto | Lápiz
+    self.modeSegment = [[UISegmentedControl alloc] initWithItems:@[@"Texto", @"Lápiz"]];
     self.modeSegment.selectedSegmentIndex = 0;
-    self.modeSegment.tintColor = [UIColor colorWithRed:0.15 green:0.39 blue:0.92 alpha:1.0];
+    self.modeSegment.tintColor = melrose;
     [self.modeSegment addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
     self.modeSegment.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.modeSegment];
 
-    // Tarjeta contenedora del editor (Texto o Lapiz)
+    // Tarjeta contenedora del editor (Texto o Lápiz)
     self.editorCard = [[UIView alloc] initWithFrame:CGRectZero];
     self.editorCard.backgroundColor = [UIColor whiteColor];
     self.editorCard.layer.cornerRadius = 14.0;
+    self.editorCard.layer.borderColor = melrose.CGColor;
+    self.editorCard.layer.borderWidth = 1.5;
     self.editorCard.layer.shadowColor = [UIColor blackColor].CGColor;
     self.editorCard.layer.shadowOpacity = 0.06;
     self.editorCard.layer.shadowRadius = 8.0;
@@ -279,7 +285,7 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
         [self.recordTimer invalidate];
         self.recordTimer = nil;
         [self.btnRecord setTitle:@"Grabar" forState:UIControlStateNormal];
-        self.btnRecord.backgroundColor = [UIColor colorWithRed:0.90 green:0.22 blue:0.21 alpha:1.0];
+        self.btnRecord.backgroundColor = [UIColor colorWithRed:(255.0/255.0) green:(127.0/255.0) blue:(118.0/255.0) alpha:1.0];
         [self refreshPendingStatus];
         return;
     }
