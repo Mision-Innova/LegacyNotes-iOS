@@ -6,14 +6,18 @@ static NSString * const kServerURLKey = @"LegacyNotesServerURL";
 static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
 
 @interface ViewController () <AVAudioRecorderDelegate>
-@property (strong, nonatomic) UITextField *serverField;
+@property (strong, nonatomic) UIView *headerCard;
+@property (strong, nonatomic) UIView *statusDot;
 @property (strong, nonatomic) UILabel *statusLabel;
-@property (strong, nonatomic) UIButton *recordButton;
-@property (strong, nonatomic) UIButton *transcribeButton;
+@property (strong, nonatomic) UILabel *timerLabel;
+
+@property (strong, nonatomic) UIButton *btnRecord;
+@property (strong, nonatomic) UIButton *btnTranscribe;
 @property (strong, nonatomic) UIButton *btnCopyText;
-@property (strong, nonatomic) UIButton *sendNoteButton;
-@property (strong, nonatomic) UIButton *clearButton;
+@property (strong, nonatomic) UIButton *btnClear;
+
 @property (strong, nonatomic) UISegmentedControl *modeSegment;
+@property (strong, nonatomic) UIView *editorCard;
 @property (strong, nonatomic) UITextView *textView;
 @property (strong, nonatomic) CanvasView *canvasView;
 
@@ -28,117 +32,213 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.title = @"LegacyNotes";
-    self.view.backgroundColor = [UIColor colorWithWhite:0.95 alpha:1.0];
+    self.view.backgroundColor = [UIColor colorWithRed:0.95 green:0.96 blue:0.98 alpha:1.0];
     if ([self respondsToSelector:@selector(setEdgesForExtendedLayout:)]) {
         self.edgesForExtendedLayout = UIRectEdgeNone;
     }
 
+    UIBarButtonItem *settingsItem = [[UIBarButtonItem alloc] initWithTitle:@"IP"
+                                                                     style:UIBarButtonItemStylePlain
+                                                                    target:self
+                                                                    action:@selector(editServerURL)];
+    self.navigationItem.rightBarButtonItem = settingsItem;
+
     [self setupUI];
+    [self refreshPendingStatus];
 }
 
 - (void)setupUI {
-    CGFloat pad = 10.0;
+    CGFloat pad = 14.0;
 
-    self.serverField = [[UITextField alloc] initWithFrame:CGRectZero];
-    self.serverField.borderStyle = UITextBorderStyleRoundedRect;
-    self.serverField.font = [UIFont systemFontOfSize:14.0];
-    self.serverField.autocapitalizationType = UITextAutocapitalizationTypeNone;
-    self.serverField.autocorrectionType = UITextAutocorrectionTypeNo;
-    self.serverField.keyboardType = UIKeyboardTypeURL;
-    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kServerURLKey];
-    self.serverField.text = saved.length > 0 ? saved : kDefaultServerURL;
-    self.serverField.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.serverField];
+    // Tarjeta superior de estado y temporizador
+    self.headerCard = [[UIView alloc] initWithFrame:CGRectZero];
+    self.headerCard.backgroundColor = [UIColor whiteColor];
+    self.headerCard.layer.cornerRadius = 14.0;
+    self.headerCard.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.headerCard.layer.shadowOpacity = 0.06;
+    self.headerCard.layer.shadowRadius = 8.0;
+    self.headerCard.layer.shadowOffset = CGSizeMake(0, 2);
+    self.headerCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.headerCard];
+
+    self.statusDot = [[UIView alloc] initWithFrame:CGRectZero];
+    self.statusDot.backgroundColor = [UIColor colorWithRed:0.20 green:0.78 blue:0.35 alpha:1.0];
+    self.statusDot.layer.cornerRadius = 5.0;
+    self.statusDot.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.headerCard addSubview:self.statusDot];
 
     self.statusLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-    self.statusLabel.font = [UIFont systemFontOfSize:13.0];
-    self.statusLabel.textColor = [UIColor darkGrayColor];
-    self.statusLabel.text = @"Listo para grabar o escribir.";
+    self.statusLabel.font = [UIFont systemFontOfSize:13.5 weight:UIFontWeightMedium];
+    self.statusLabel.textColor = [UIColor colorWithRed:0.22 green:0.25 blue:0.32 alpha:1.0];
+    self.statusLabel.numberOfLines = 2;
+    self.statusLabel.text = @"Listo para grabar";
     self.statusLabel.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.statusLabel];
+    [self.headerCard addSubview:self.statusLabel];
 
-    self.recordButton = [self makeButtonWithTitle:@"Grabar" color:[UIColor colorWithRed:0.85 green:0.18 blue:0.18 alpha:1.0]];
-    [self.recordButton addTarget:self action:@selector(toggleRecord) forControlEvents:UIControlEventTouchUpInside];
+    self.timerLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.timerLabel.font = [UIFont monospacedDigitSystemFontOfSize:20.0 weight:UIFontWeightSemibold];
+    self.timerLabel.textColor = [UIColor colorWithRed:0.10 green:0.12 blue:0.18 alpha:1.0];
+    self.timerLabel.textAlignment = NSTextAlignmentRight;
+    self.timerLabel.text = @"00:00";
+    self.timerLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.headerCard addSubview:self.timerLabel];
 
-    self.transcribeButton = [self makeButtonWithTitle:@"Transcribir" color:[UIColor colorWithRed:0.0 green:0.48 blue:1.0 alpha:1.0]];
-    [self.transcribeButton addTarget:self action:@selector(transcribeAudio) forControlEvents:UIControlEventTouchUpInside];
+    NSDictionary *hViews = @{@"dot": self.statusDot, @"sts": self.statusLabel, @"tmr": self.timerLabel};
+    [self.headerCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-14-[dot(10)]-10-[sts]-8-[tmr(68)]-14-|" options:NSLayoutFormatAlignAllCenterY metrics:nil views:hViews]];
+    [self.headerCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-12-[sts(>=24)]-12-|" options:0 metrics:nil views:hViews]];
+    [self.headerCard addConstraint:[NSLayoutConstraint constraintWithItem:self.statusDot attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1.0 constant:10.0]];
 
-    self.btnCopyText = [self makeButtonWithTitle:@"Copiar" color:[UIColor colorWithRed:0.35 green:0.35 blue:0.4 alpha:1.0]];
+    // 4 botones principales: Grabar, Guardar Transcrip, Copiar, Limpiar
+    self.btnRecord = [self makeButtonWithTitle:@"Grabar" color:[UIColor colorWithRed:0.90 green:0.22 blue:0.21 alpha:1.0]];
+    [self.btnRecord addTarget:self action:@selector(toggleRecord) forControlEvents:UIControlEventTouchUpInside];
+
+    self.btnTranscribe = [self makeButtonWithTitle:@"Guardar Transcrip" color:[UIColor colorWithRed:0.15 green:0.39 blue:0.92 alpha:1.0]];
+    [self.btnTranscribe addTarget:self action:@selector(transcribeAndSave) forControlEvents:UIControlEventTouchUpInside];
+
+    self.btnCopyText = [self makeButtonWithTitle:@"Copiar" color:[UIColor colorWithRed:0.29 green:0.33 blue:0.41 alpha:1.0]];
     [self.btnCopyText addTarget:self action:@selector(copyText) forControlEvents:UIControlEventTouchUpInside];
 
-    self.sendNoteButton = [self makeButtonWithTitle:@"Guardar Nota" color:[UIColor colorWithRed:0.16 green:0.65 blue:0.27 alpha:1.0]];
-    [self.sendNoteButton addTarget:self action:@selector(sendNote) forControlEvents:UIControlEventTouchUpInside];
+    self.btnClear = [self makeButtonWithTitle:@"Limpiar" color:[UIColor colorWithRed:0.58 green:0.64 blue:0.72 alpha:1.0]];
+    [self.btnClear addTarget:self action:@selector(clearAll) forControlEvents:UIControlEventTouchUpInside];
 
-    self.clearButton = [self makeButtonWithTitle:@"Limpiar" color:[UIColor colorWithWhite:0.45 alpha:1.0]];
-    [self.clearButton addTarget:self action:@selector(clearAll) forControlEvents:UIControlEventTouchUpInside];
-
-    UIStackView *row1 = [[UIStackView alloc] initWithArrangedSubviews:@[self.recordButton, self.transcribeButton]];
+    UIStackView *row1 = [[UIStackView alloc] initWithArrangedSubviews:@[self.btnRecord, self.btnTranscribe]];
     row1.axis = UILayoutConstraintAxisHorizontal;
     row1.distribution = UIStackViewDistributionFillEqually;
-    row1.spacing = 8.0;
+    row1.spacing = 10.0;
     row1.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:row1];
 
-    UIStackView *row2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.btnCopyText, self.sendNoteButton, self.clearButton]];
+    UIStackView *row2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.btnCopyText, self.btnClear]];
     row2.axis = UILayoutConstraintAxisHorizontal;
     row2.distribution = UIStackViewDistributionFillEqually;
-    row2.spacing = 8.0;
+    row2.spacing = 10.0;
     row2.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:row2];
 
-    self.modeSegment = [[UISegmentedControl alloc] initWithItems:@[@"Texto / Transcripcion", @"Lienzo Lapiz"]];
+    // Selector limpio: Texto | Lapiz
+    self.modeSegment = [[UISegmentedControl alloc] initWithItems:@[@"Texto", @"Lapiz"]];
     self.modeSegment.selectedSegmentIndex = 0;
+    self.modeSegment.tintColor = [UIColor colorWithRed:0.15 green:0.39 blue:0.92 alpha:1.0];
     [self.modeSegment addTarget:self action:@selector(modeChanged) forControlEvents:UIControlEventValueChanged];
     self.modeSegment.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:self.modeSegment];
 
+    // Tarjeta contenedora del editor (Texto o Lapiz)
+    self.editorCard = [[UIView alloc] initWithFrame:CGRectZero];
+    self.editorCard.backgroundColor = [UIColor whiteColor];
+    self.editorCard.layer.cornerRadius = 14.0;
+    self.editorCard.layer.shadowColor = [UIColor blackColor].CGColor;
+    self.editorCard.layer.shadowOpacity = 0.06;
+    self.editorCard.layer.shadowRadius = 8.0;
+    self.editorCard.layer.shadowOffset = CGSizeMake(0, 2);
+    self.editorCard.clipsToBounds = NO;
+    self.editorCard.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.editorCard];
+
     self.textView = [[UITextView alloc] initWithFrame:CGRectZero];
     self.textView.font = [UIFont systemFontOfSize:16.0];
-    self.textView.backgroundColor = [UIColor whiteColor];
-    self.textView.layer.cornerRadius = 8.0;
-    self.textView.layer.borderColor = [UIColor lightGrayColor].CGColor;
-    self.textView.layer.borderWidth = 1.0;
+    self.textView.textColor = [UIColor colorWithRed:0.10 green:0.12 blue:0.18 alpha:1.0];
+    self.textView.backgroundColor = [UIColor clearColor];
+    self.textView.textContainerInset = UIEdgeInsetsMake(12, 10, 12, 10);
     self.textView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.textView];
+    [self.editorCard addSubview:self.textView];
 
     self.canvasView = [[CanvasView alloc] initWithFrame:CGRectZero];
-    self.canvasView.layer.cornerRadius = 8.0;
-    self.canvasView.layer.borderColor = [UIColor lightGrayColor].CGColor;
-    self.canvasView.layer.borderWidth = 1.0;
+    self.canvasView.layer.cornerRadius = 14.0;
     self.canvasView.clipsToBounds = YES;
     self.canvasView.hidden = YES;
     self.canvasView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:self.canvasView];
+    [self.editorCard addSubview:self.canvasView];
+
+    NSDictionary *eViews = @{@"txt": self.textView, @"cnv": self.canvasView};
+    [self.editorCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|[txt]|" options:0 metrics:nil views:eViews]];
+    [self.editorCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|[txt]|" options:0 metrics:nil views:eViews]];
+    [self.editorCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|[cnv]|" options:0 metrics:nil views:eViews]];
+    [self.editorCard addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|[cnv]|" options:0 metrics:nil views:eViews]];
 
     NSDictionary *views = @{
-        @"srv": self.serverField,
-        @"sts": self.statusLabel,
+        @"hdr": self.headerCard,
         @"r1": row1,
         @"r2": row2,
         @"seg": self.modeSegment,
-        @"txt": self.textView,
-        @"cnv": self.canvasView
+        @"edt": self.editorCard
     };
     NSDictionary *metrics = @{@"p": @(pad)};
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[srv]-p-|" options:0 metrics:metrics views:views]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[sts]-p-|" options:0 metrics:metrics views:views]];
+    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[hdr]-p-|" options:0 metrics:metrics views:views]];
     [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[r1]-p-|" options:0 metrics:metrics views:views]];
     [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[r2]-p-|" options:0 metrics:metrics views:views]];
     [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[seg]-p-|" options:0 metrics:metrics views:views]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[txt]-p-|" options:0 metrics:metrics views:views]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[cnv]-p-|" options:0 metrics:metrics views:views]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-p-[srv(34)]-6-[sts(20)]-8-[r1(42)]-8-[r2(38)]-8-[seg(30)]-8-[txt]-p-|" options:0 metrics:metrics views:views]];
-    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:[seg]-8-[cnv]-p-|" options:0 metrics:metrics views:views]];
+    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-p-[edt]-p-|" options:0 metrics:metrics views:views]];
+    [self.view addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:|-p-[hdr]-12-[r1(48)]-10-[r2(42)]-12-[seg(32)]-12-[edt]-p-|" options:0 metrics:metrics views:views]];
 }
 
 - (UIButton *)makeButtonWithTitle:(NSString *)title color:(UIColor *)color {
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
     [btn setTitle:title forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont boldSystemFontOfSize:15.0];
+    btn.titleLabel.font = [UIFont systemFontOfSize:15.0 weight:UIFontWeightSemibold];
     btn.backgroundColor = color;
-    btn.layer.cornerRadius = 8.0;
+    btn.layer.cornerRadius = 12.0;
     return btn;
+}
+
+- (void)editServerURL {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"Servidor PC"
+                                                                   message:@"Direccion HTTP del servidor Python"
+                                                            preferredStyle:UIAlertControllerStyleAlert];
+    [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
+        tf.text = [self currentServerBaseURL];
+        tf.keyboardType = UIKeyboardTypeURL;
+        tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
+    }];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Cancelar" style:UIAlertActionStyleCancel handler:nil]];
+    [alert addAction:[UIAlertAction actionWithTitle:@"Guardar" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action) {
+        NSString *val = [alert.textFields.firstObject.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        if ([val hasSuffix:@"/"]) {
+            val = [val substringToIndex:val.length - 1];
+        }
+        if (val.length > 0) {
+            [[NSUserDefaults standardUserDefaults] setObject:val forKey:kServerURLKey];
+            self.statusLabel.text = [NSString stringWithFormat:@"Servidor: %@", val];
+        }
+    }]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (NSString *)currentServerBaseURL {
+    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kServerURLKey];
+    return saved.length > 0 ? saved : kDefaultServerURL;
+}
+
+- (NSString *)queueDirectoryPath {
+    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+    NSString *qDir = [docs stringByAppendingPathComponent:@"queue"];
+    [[NSFileManager defaultManager] createDirectoryAtPath:qDir withIntermediateDirectories:YES attributes:nil error:nil];
+    return qDir;
+}
+
+- (NSArray<NSURL *> *)pendingQueueURLs {
+    NSString *qDir = [self queueDirectoryPath];
+    NSArray<NSString *> *files = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:qDir error:nil];
+    NSArray<NSString *> *sorted = [files sortedArrayUsingSelector:@selector(compare:)];
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (NSString *name in sorted) {
+        if (![name hasPrefix:@"."]) {
+            [urls addObject:[NSURL fileURLWithPath:[qDir stringByAppendingPathComponent:name]]];
+        }
+    }
+    return urls;
+}
+
+- (void)refreshPendingStatus {
+    NSInteger count = [self pendingQueueURLs].count;
+    if (count > 0) {
+        self.statusDot.backgroundColor = [UIColor colorWithRed:0.96 green:0.62 blue:0.04 alpha:1.0];
+        self.statusLabel.text = [NSString stringWithFormat:@"%ld audio(s) en cola offline", (long)count];
+    } else {
+        self.statusDot.backgroundColor = [UIColor colorWithRed:0.20 green:0.78 blue:0.35 alpha:1.0];
+        self.statusLabel.text = @"Listo para grabar";
+    }
 }
 
 - (void)modeChanged {
@@ -150,25 +250,15 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     }
 }
 
-- (NSString *)currentServerBaseURL {
-    NSString *val = [self.serverField.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if ([val hasSuffix:@"/"]) {
-        val = [val substringToIndex:val.length - 1];
-    }
-    [[NSUserDefaults standardUserDefaults] setObject:val forKey:kServerURLKey];
-    return val;
-}
-
 - (void)loadIncomingAudioURL:(NSURL *)url {
     if (!url) return;
     BOOL accessing = NO;
     if ([url respondsToSelector:@selector(startAccessingSecurityScopedResource)]) {
         accessing = [url startAccessingSecurityScopedResource];
     }
-    NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     NSString *ext = url.pathExtension.length > 0 ? url.pathExtension : @"m4a";
-    NSURL *dest = [NSURL fileURLWithPath:[docs stringByAppendingPathComponent:[NSString stringWithFormat:@"shared_audio.%@", ext]]];
-    [[NSFileManager defaultManager] removeItemAtURL:dest error:nil];
+    NSString *stamp = [NSString stringWithFormat:@"%.0f", [[NSDate date] timeIntervalSince1970]];
+    NSURL *dest = [NSURL fileURLWithPath:[[self queueDirectoryPath] stringByAppendingPathComponent:[NSString stringWithFormat:@"import_%@.%@", stamp, ext]]];
     NSError *err = nil;
     [[NSFileManager defaultManager] copyItemAtURL:url toURL:dest error:&err];
     if (accessing) {
@@ -176,9 +266,9 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     }
     if (!err) {
         self.currentAudioURL = dest;
-        self.statusLabel.text = [NSString stringWithFormat:@"Audio importado (%@). Toca Transcribir.", dest.lastPathComponent];
+        [self refreshPendingStatus];
     } else {
-        self.statusLabel.text = [NSString stringWithFormat:@"Error importando audio: %@", err.localizedDescription];
+        self.statusLabel.text = [NSString stringWithFormat:@"Error importando: %@", err.localizedDescription];
     }
 }
 
@@ -188,8 +278,9 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
         [self.recorder stop];
         [self.recordTimer invalidate];
         self.recordTimer = nil;
-        [self.recordButton setTitle:@"Grabar" forState:UIControlStateNormal];
-        self.statusLabel.text = [NSString stringWithFormat:@"Grabado (%lds). Toca Transcribir.", (long)self.elapsedSeconds];
+        [self.btnRecord setTitle:@"Grabar" forState:UIControlStateNormal];
+        self.btnRecord.backgroundColor = [UIColor colorWithRed:0.90 green:0.22 blue:0.21 alpha:1.0];
+        [self refreshPendingStatus];
         return;
     }
 
@@ -197,15 +288,18 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     [session requestRecordPermission:^(BOOL granted) {
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!granted) {
-                self.statusLabel.text = @"Permiso de microfono denegado en Ajustes.";
+                self.statusLabel.text = @"Permiso de microfono denegado";
                 return;
             }
             NSError *err = nil;
             [session setCategory:AVAudioSessionCategoryPlayAndRecord error:&err];
             [session setActive:YES error:&err];
 
-            NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
-            self.currentAudioURL = [NSURL fileURLWithPath:[docs stringByAppendingPathComponent:@"recording.m4a"]];
+            NSDateFormatter *df = [[NSDateFormatter alloc] init];
+            df.dateFormat = @"yyyyMMdd_HHmmss";
+            NSString *fileName = [NSString stringWithFormat:@"rec_%@.m4a", [df stringFromDate:[NSDate date]]];
+            self.currentAudioURL = [NSURL fileURLWithPath:[[self queueDirectoryPath] stringByAppendingPathComponent:fileName]];
+
             NSDictionary *settings = @{
                 AVFormatIDKey: @(kAudioFormatMPEG4AAC),
                 AVSampleRateKey: @16000.0,
@@ -218,8 +312,11 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
                 return;
             }
             self.elapsedSeconds = 0;
-            [self.recordButton setTitle:@"Detener" forState:UIControlStateNormal];
-            self.statusLabel.text = @"Grabando 00:00...";
+            self.timerLabel.text = @"00:00";
+            [self.btnRecord setTitle:@"Detener" forState:UIControlStateNormal];
+            self.btnRecord.backgroundColor = [UIColor colorWithRed:0.15 green:0.15 blue:0.18 alpha:1.0];
+            self.statusDot.backgroundColor = [UIColor colorWithRed:0.90 green:0.22 blue:0.21 alpha:1.0];
+            self.statusLabel.text = @"Grabando...";
             self.recordTimer = [NSTimer scheduledTimerWithTimeInterval:1.0 target:self selector:@selector(updateRecordTimer) userInfo:nil repeats:YES];
         });
     }];
@@ -229,31 +326,55 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     self.elapsedSeconds++;
     NSInteger mins = self.elapsedSeconds / 60;
     NSInteger secs = self.elapsedSeconds % 60;
-    self.statusLabel.text = [NSString stringWithFormat:@"Grabando %02ld:%02ld...", (long)mins, (long)secs];
+    self.timerLabel.text = [NSString stringWithFormat:@"%02ld:%02ld", (long)mins, (long)secs];
 }
 
-- (void)transcribeAudio {
+- (void)transcribeAndSave {
     [self.view endEditing:YES];
-    if (!self.currentAudioURL || ![[NSFileManager defaultManager] fileExistsAtPath:self.currentAudioURL.path]) {
-        self.statusLabel.text = @"Primero graba o comparte un audio.";
+    NSArray<NSURL *> *queue = [self pendingQueueURLs];
+    if (queue.count > 0) {
+        self.btnTranscribe.enabled = NO;
+        [self processQueueAtIndex:0 urls:queue];
         return;
     }
-    NSData *audioData = [NSData dataWithContentsOfURL:self.currentAudioURL];
+
+    // Si no hay audios pendientes, guardar texto/dibujo en una sola nota
+    NSString *txt = self.textView.text ?: @"";
+    NSData *pngData = [self.canvasView hasDrawing] ? [self.canvasView exportPNGData] : nil;
+    if (txt.length == 0 && pngData.length == 0) {
+        self.statusLabel.text = @"Graba un audio o escribe una nota";
+        return;
+    }
+    [self uploadNoteOnlyWithText:txt imageData:pngData];
+}
+
+- (void)processQueueAtIndex:(NSInteger)idx urls:(NSArray<NSURL *> *)urls {
+    if (idx >= urls.count) {
+        self.btnTranscribe.enabled = YES;
+        [self refreshPendingStatus];
+        self.statusLabel.text = @"Transcripcion guardada en el PC";
+        return;
+    }
+
+    NSURL *fileURL = urls[idx];
+    NSData *audioData = [NSData dataWithContentsOfURL:fileURL];
     if (audioData.length == 0) {
-        self.statusLabel.text = @"El audio esta vacio.";
+        [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
+        [self processQueueAtIndex:idx + 1 urls:urls];
         return;
     }
+
+    self.statusDot.backgroundColor = [UIColor colorWithRed:0.15 green:0.39 blue:0.92 alpha:1.0];
+    self.statusLabel.text = [NSString stringWithFormat:@"Transcribiendo %ld de %ld...", (long)(idx + 1), (long)urls.count];
 
     NSString *urlStr = [NSString stringWithFormat:@"%@/transcribe", [self currentServerBaseURL]];
-    self.statusLabel.text = @"Enviando y transcribiendo...";
-    self.transcribeButton.enabled = NO;
-
     NSString *boundary = [NSString stringWithFormat:@"Boundary-%@", [[NSUUID UUID] UUIDString]];
     NSMutableData *body = [NSMutableData data];
     [self appendField:@"language" value:@"es" toData:body boundary:boundary];
     [self appendField:@"device_name" value:[UIDevice currentDevice].model toData:body boundary:boundary];
-    [self appendField:@"note_text" value:(self.textView.text ?: @"") toData:body boundary:boundary];
-    [self appendFileField:@"audio" filename:self.currentAudioURL.lastPathComponent mimeType:@"audio/m4a" data:audioData toData:body boundary:boundary];
+    [self appendField:@"note_text" value:(idx == 0 ? (self.textView.text ?: @"") : @"") toData:body boundary:boundary];
+    [self appendField:@"save_note" value:@"true" toData:body boundary:boundary];
+    [self appendFileField:@"audio" filename:fileURL.lastPathComponent mimeType:@"audio/m4a" data:audioData toData:body boundary:boundary];
     [body appendData:[[NSString stringWithFormat:@"--%@--\r\n", boundary] dataUsingEncoding:NSUTF8StringEncoding]];
 
     NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlStr]];
@@ -264,41 +385,38 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
 
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
-            self.transcribeButton.enabled = YES;
             if (error) {
-                self.statusLabel.text = [NSString stringWithFormat:@"Error red: %@", error.localizedDescription];
+                self.btnTranscribe.enabled = YES;
+                self.statusDot.backgroundColor = [UIColor colorWithRed:0.96 green:0.62 blue:0.04 alpha:1.0];
+                self.statusLabel.text = @"PC desconectado. Guardado en cola offline.";
                 return;
             }
             NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
             if ([json[@"ok"] boolValue]) {
                 NSString *txt = json[@"text"] ?: @"";
-                if (self.textView.text.length > 0 && txt.length > 0) {
-                    self.textView.text = [NSString stringWithFormat:@"%@\n\n%@", self.textView.text, txt];
-                } else if (txt.length > 0) {
-                    self.textView.text = txt;
+                if (txt.length > 0) {
+                    if (self.textView.text.length > 0) {
+                        self.textView.text = [NSString stringWithFormat:@"%@\n\n%@", self.textView.text, txt];
+                    } else {
+                        self.textView.text = txt;
+                    }
                 }
+                [[NSFileManager defaultManager] removeItemAtURL:fileURL error:nil];
                 self.modeSegment.selectedSegmentIndex = 0;
                 [self modeChanged];
-                self.statusLabel.text = [NSString stringWithFormat:@"Transcrito (%@s).", json[@"duration_sec"] ?: @"?"];
+                [self processQueueAtIndex:idx + 1 urls:urls];
             } else {
-                self.statusLabel.text = json[@"detail"] ?: @"Error del servidor.";
+                self.btnTranscribe.enabled = YES;
+                self.statusLabel.text = json[@"detail"] ?: @"Error del servidor";
             }
         });
     }] resume];
 }
 
-- (void)sendNote {
-    [self.view endEditing:YES];
-    NSString *txt = self.textView.text ?: @"";
-    NSData *pngData = [self.canvasView hasDrawing] ? [self.canvasView exportPNGData] : nil;
-    if (txt.length == 0 && pngData.length == 0) {
-        self.statusLabel.text = @"Escribe algo o dibuja en el lienzo.";
-        return;
-    }
-
-    NSString *urlStr = [NSString stringWithFormat:@"%@/notes", [self currentServerBaseURL]];
+- (void)uploadNoteOnlyWithText:(NSString *)txt imageData:(NSData *)pngData {
+    self.btnTranscribe.enabled = NO;
     self.statusLabel.text = @"Guardando nota en PC...";
-
+    NSString *urlStr = [NSString stringWithFormat:@"%@/notes", [self currentServerBaseURL]];
     NSString *boundary = [NSString stringWithFormat:@"Boundary-%@", [[NSUUID UUID] UUIDString]];
     NSMutableData *body = [NSMutableData data];
     [self appendField:@"note_text" value:txt toData:body boundary:boundary];
@@ -316,25 +434,27 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
 
     [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         dispatch_async(dispatch_get_main_queue(), ^{
+            self.btnTranscribe.enabled = YES;
             if (error) {
-                self.statusLabel.text = [NSString stringWithFormat:@"Error red: %@", error.localizedDescription];
+                self.statusLabel.text = @"PC desconectado";
                 return;
             }
             NSDictionary *json = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-            self.statusLabel.text = [json[@"ok"] boolValue] ? @"Nota guardada en el PC." : @"Error al guardar nota.";
+            self.statusLabel.text = [json[@"ok"] boolValue] ? @"Nota guardada en el PC" : @"Error al guardar";
         });
     }] resume];
 }
 
 - (void)copyText {
     [UIPasteboard generalPasteboard].string = self.textView.text ?: @"";
-    self.statusLabel.text = @"Texto copiado al portapapeles.";
+    self.statusLabel.text = @"Texto copiado al portapapeles";
 }
 
 - (void)clearAll {
     self.textView.text = @"";
     [self.canvasView clearCanvas];
-    self.statusLabel.text = @"Limpio.";
+    self.timerLabel.text = @"00:00";
+    [self refreshPendingStatus];
 }
 
 - (void)appendField:(NSString *)name value:(NSString *)value toData:(NSMutableData *)data boundary:(NSString *)boundary {
