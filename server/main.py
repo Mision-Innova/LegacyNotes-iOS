@@ -268,6 +268,24 @@ def rename_note(note_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, 
     return {"ok": True, "note": record}
 
 
+@app.post("/notes/{note_id}/delete")
+def delete_note(note_id: str) -> dict[str, Any]:
+    """Elimina solo la entrada del listado (JSON y TXT), conservando los archivos subidos."""
+    if not SAFE_ID_RE.match(note_id):
+        raise HTTPException(status_code=400, detail="ID invalido.")
+
+    json_path = NOTES_DIR / f"{note_id}.json"
+    txt_path = NOTES_DIR / f"{note_id}.txt"
+    if not json_path.exists() and not txt_path.exists():
+        raise HTTPException(status_code=404, detail="Nota no encontrada.")
+
+    if json_path.exists():
+        json_path.unlink()
+    if txt_path.exists():
+        txt_path.unlink()
+    return {"ok": True, "deleted": note_id}
+
+
 @app.get("/notes")
 def list_notes() -> dict[str, Any]:
     """Lista todas las notas y transcripciones guardadas (mas recientes primero)."""
@@ -295,6 +313,7 @@ def dashboard() -> str:
     .btn { background: #12B7A4; color: #fff; border: 0; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
     .btn-sec { background: #475569; }
     .btn-ren { background: #BDB7DB; color: #1e1b4b; }
+    .btn-del { background: #FF7F76; color: #fff; }
     .btn-tog { background: #f1f5f9; color: #334155; font-size: 14px; padding: 6px 10px; }
     .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .title-wrap { flex: 1; min-width: 0; }
@@ -340,6 +359,7 @@ def dashboard() -> str:
               <div class="actions">
                 <button class="btn btn-ren" onclick="renameNote(${idx})">Nombre</button>
                 <button class="btn btn-sec" id="cp-${idx}" onclick="copyNote(${idx})">Copiar</button>
+                <button class="btn btn-del" onclick="deleteNote(${idx})">Borrar</button>
                 <button class="btn btn-tog" onclick="toggleNote('${n.id}')">${isOpen ? '▲' : '▼'}</button>
               </div>
             </div>
@@ -399,6 +419,18 @@ def dashboard() -> str:
           openIds.delete(n.id);
           openIds.add(data.note.id);
         }
+        await loadNotes();
+      }
+    }
+
+    async function deleteNote(idx) {
+      const n = notesCache[idx];
+      if (!n) return;
+      if (!confirm('¿Borrar esta entrada del listado?')) return;
+      const res = await fetch(`/notes/${encodeURIComponent(n.id)}/delete`, { method: 'POST' });
+      const data = await res.json();
+      if (data.ok) {
+        openIds.delete(n.id);
         await loadNotes();
       }
     }
