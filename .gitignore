@@ -1,0 +1,10 @@
+downloads/
+server/.venv/
+server/uploads/
+server/notes/
+__pycache__/
+*.pyc
+ios_app/build/
+ios_app/ipa_out/
+ios_app/*.xcodeproj/
+ios_app/*.ipa
