@@ -286,6 +286,15 @@ def delete_note(note_id: str) -> dict[str, Any]:
     return {"ok": True, "deleted": note_id}
 
 
+@app.post("/shutdown")
+def shutdown_server() -> dict[str, Any]:
+    """Apaga el servidor local de forma limpia tras responder al navegador."""
+    timer = threading.Timer(0.4, lambda: os._exit(0))
+    timer.daemon = True
+    timer.start()
+    return {"ok": True, "message": "Apagando servidor..."}
+
+
 @app.get("/notes")
 def list_notes() -> dict[str, Any]:
     """Lista todas las notas y transcripciones guardadas (mas recientes primero)."""
@@ -312,6 +321,8 @@ def dashboard() -> str:
     .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
     .btn { background: #12B7A4; color: #fff; border: 0; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
     .btn-sec { background: #475569; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .topbar h2 { margin: 0; }
     .btn-ren { background: #BDB7DB; color: #1e1b4b; }
     .btn-del { background: #FF7F76; color: #fff; }
     .btn-tog { background: #f1f5f9; color: #334155; font-size: 14px; padding: 6px 10px; }
@@ -326,7 +337,10 @@ def dashboard() -> str:
   </style>
 </head>
 <body>
-  <h2>Notas y Transcripciones</h2>
+  <div class="topbar">
+    <h2>Notas y Transcripciones</h2>
+    <button class="btn btn-del" onclick="shutdownServer()">Apagar servidor</button>
+  </div>
   <div class="card">
     <form id="uploadForm" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
       <input type="file" name="audio" accept="audio/*" required>
@@ -433,6 +447,15 @@ def dashboard() -> str:
         openIds.delete(n.id);
         await loadNotes();
       }
+    }
+
+    async function shutdownServer() {
+      try {
+        await fetch('/shutdown', { method: 'POST' });
+      } catch {}
+      window.open('', '_self');
+      window.close();
+      document.body.innerHTML = '<div class="card"><h3>Servidor apagado</h3><p>Ya puedes cerrar esta pestaña.</p></div>';
     }
 
     document.getElementById('uploadForm').onsubmit = async (e) => {
