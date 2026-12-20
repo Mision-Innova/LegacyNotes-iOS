@@ -1,32 +1,39 @@
-# Proyecto: iPad mini 1 (iOS 9.3.5) — Jailbreak, Optimización y Libreta/Grabadora con IA
+# Proyecto: iPad mini 1 & iPhone 6 — Jailbreak, Optimización y Libreta/Grabadora con IA
 
 ## 1. Contexto y Objetivo
-Darle una segunda vida a un **iPad mini 1ª generación (modelo 2012)** para convertirlo en una libreta inteligente con grabadora de voz y procesamiento con IA:
-1. **Fase 1 (Sistema):** Realizar jailbreak, instalar utilidades base y desactivar servicios innecesarios para maximizar la fluidez y la RAM libre.
-2. **Fase 2 (Software):** Construir una app ultraligera de notas manuscritas (lápiz capacitivo) + grabadora de audio nativa en iOS 9, conectada por Wi-Fi a un servidor local en **Python 3.11** (Windows) que procese audios y notas con IA.
+Darle una segunda vida a dispositivos Apple antiguos convirtiéndolos en libretas y grabadoras inteligentes conectadas por Wi-Fi a un servidor local de IA en **Python 3.11** (Windows):
+1. **Fase 1 (Sistema):** Jailbreak, utilidades base y optimización de RAM/almacenamiento.
+2. **Fase 2 (Software):** App nativa ultraligera en **Objective-C** (`LegacyNotes`) con grabación de voz, cola offline y lienzo manuscrito, conectada a un servidor **FastAPI + `faster-whisper`** en Windows.
 
 ## 2. Especificaciones del Hardware y Entorno
-- **Dispositivo:** iPad mini 1ª generación (2012), chip **Apple A5 (32-bit ARMv7)**, **512 MB RAM**, pantalla 1024×768.
-- **Versión de iOS:** **9.3.5 (13G36)** (modelo Wi-Fi).
-- **Lápiz:** Capacitivo pasivo (el sistema lo detecta como entrada táctil estándar; sin sensibilidad a presión ni rechazo de palma por hardware).
-- **PC de desarrollo:** Windows con **Python 3.11** en la carpeta `D:\Desarrollos IA\IpadMini`.
+- **iPhone 6 (`iPhone7,2`, A1549):** Chip **Apple A8 (64-bit ARM64)**, **1 GB RAM**, **iOS 12.5.8 (16H88)**. *(Dispositivo principal en producción con `LegacyNotes`).*
+- **iPad mini 1ª gen (2012):** Chip **Apple A5 (32-bit ARMv7)**, **512 MB RAM**, pantalla 1024×768, **iOS 9.3.5 (13G36)**. *(Lápiz capacitivo pasivo).*
+- **PC de desarrollo (Windows):** **Python 3.11.9**, `ffmpeg 8.1`, carpeta `D:\Desarrollos IA\IpadMini`, IP local `192.168.1.8` (perfil `Private`, regla de firewall TCP `8000`).
+- **Repositorio GitHub:** `https://github.com/Mision-Innova/LegacyNotes-iOS` (compilación macOS vía GitHub Actions).
 
-## 3. Arquitectura Acordada (Escenario 1)
-- **Limitación técnica de iOS 9:** Safari de iOS 9 no soporta `getUserMedia` ni `MediaRecorder` para grabar micrófono desde la web. Además, 512 MB de RAM no permiten correr modelos de IA localmente.
-- **Cliente (iPad mini 1):** App nativa minimalista en **Objective-C** (`UIKit` + `CoreGraphics` para lienzo + `AVAudioRecorder` para audio), compilada sin Mac local (vía GitHub Actions macOS runner o Theos) e instalada con **AppSync Unified**.
-- **Servidor (Windows — Python 3.11):** API local (FastAPI/Flask) que recibe audio y capturas de notas por Wi-Fi, transcribe audio (`faster-whisper`), extrae texto manuscrito (OCR/Visión) y estructura apuntes con IA.
+## 3. Arquitectura Implementada
+- **Servidor (`D:\Desarrollos IA\IpadMini\server\`):**
+  - [main.py](file:///D:/Desarrollos%20IA/IpadMini/server/main.py): API **FastAPI** con `faster-whisper` (`small`, `cpu`, `int8`, descarga automática de RAM tras `120s` de inactividad).
+    - `GET /health`: Estado del servidor y modelo.
+    - `POST /transcribe`: Convierte audio con `ffmpeg` a WAV 16 kHz mono, transcribe y guarda una sola vez en `notes/` (`.json` + `.txt`) y `uploads/`.
+    - `POST /notes`: Guarda notas de texto y/o lienzo PNG.
+    - `POST /notes/{note_id}/rename`: Renombra conservando la marca de tiempo (`YYYYMMDD_HHMMSS_id_Nombre.txt`).
+    - `POST /notes/{note_id}/delete`: Elimina la entrada del listado (`notes/`), conservando `uploads/`.
+    - `POST /shutdown`: Apaga el servidor de forma limpia.
+    - `GET /`: Panel web con listado colapsable (`▼`/`▲`), `Nombre`, `Copiar`, `Borrar` y botón `Apagar servidor` (`#FF7F76`).
+  - [start_server.ps1](file:///D:/Desarrollos%20IA/IpadMini/server/start_server.ps1): Cierra instancias previas en el puerto `8000`, inicia `uvicorn` y abre `http://localhost:8000` en el navegador.
+  - Acceso directo en Menú Inicio: **`Servidor Notas y Voz`** (ícono `C:\Iconos e Imágenes\microfono.ico`).
+- **App iOS (`D:\Desarrollos IA\IpadMini\ios_app\`):**
+  - [ViewController.m](file:///D:/Desarrollos%20IA/IpadMini/ios_app/LegacyNotes/ViewController.m), [CanvasView.m](file:///D:/Desarrollos%20IA/IpadMini/ios_app/LegacyNotes/CanvasView.m), [AppDelegate.m](file:///D:/Desarrollos%20IA/IpadMini/ios_app/LegacyNotes/AppDelegate.m), [Info.plist](file:///D:/Desarrollos%20IA/IpadMini/ios_app/LegacyNotes/Info.plist), [project.yml](file:///D:/Desarrollos%20IA/IpadMini/ios_app/project.yml).
+  - Diseño en tarjetas con paleta personalizada (`Grabar` `#FF7F76`, `Guardar Transcrip` `#12B7A4`, selector `Texto | Lápiz` y borde `#BDB7DB`), botón `IP` en barra superior, cola offline (`Documents/queue/`), soporte "Abrir en LegacyNotes" desde *Notas de voz* nativa e ícono personalizado (`Assets.xcassets/AppIcon.appiconset`).
 
 ## 4. Plan de Trabajo y Estado Actual
-- **Estado actual:** **Fase 1 COMPLETADA.** Listo para iniciar **Fase 2 — Paso 1 (Diseño y estructura del servidor local Python 3.11 + app nativa en Objective-C)**.
-- **Resumen de Fase 1 ejecutada:**
-  - Jailbreak **untethered** en iOS 9.3.5 mediante **Carbon** (`http://carbon.sep.lol`) + **`iocaste untether`** (Cydia permanente tras reinicios, sin dependencia de firma cada 7 días).
-  - Instalados desde Cydia: **AppSync Unified** (`https://lukezgd.github.io/repo/`), **iCleaner** y **OpenSSH** (`root@192.168.1.12`, contraseña cambiada).
-  - Optimización aplicada: limpieza con iCleaner, *Reducir movimiento*, *Reducir transparencia*, desactivada *Actualización en segundo plano* y Siri.
-  - 14 apps nativas no usadas movidas de forma reversible a `/var/mobile/DisabledApps/` (conservando `Game Center.app`, `Preferences.app`, `Cydia.app`, `MobileSafari.app`, etc.).
-- **Pasos de Fase 2 (Siguiente):**
-  1. Crear el servidor local en Windows (**Python 3.11** + FastAPI) con endpoints de recepción de audio/imagen y procesamiento IA (`faster-whisper` + OCR/Visión).
-  2. Crear el proyecto de la app nativa minimalista en **Objective-C** (`UIKit` + `CoreGraphics` + `AVAudioRecorder`, compatible con iOS 9.3.5 ARMv7 32-bit) y compilar el `.ipa` vía **GitHub Actions (macOS runner)**.
-  3. Instalar el `.ipa` en el iPad (aprovechando **AppSync Unified** / SSH) y probar el flujo completo por Wi-Fi.
+- **Estado actual:** **Fase 1 y Fase 2 (iPhone 6 + Servidor Python 3.11) COMPLETADAS y verificadas.**
+- **Resumen ejecutado:**
+  - **iPad mini 1 (iOS 9.3.5):** Jailbreak **untethered** (Carbon + `iocaste untether`), `AppSync Unified`, `iCleaner`, `OpenSSH` (`root@192.168.1.12`), 14 apps nativas movidas a `/var/mobile/DisabledApps/`.
+  - **iPhone 6 (iOS 12.5.8):** Jailbreak con **Chimera** (`ChimeraPatch.ipa`) + **Sileo**, `AppSync Unified`, `OpenSSH` (`root@192.168.1.13`), app **`LegacyNotes`** (`arm64`) compilada en GitHub Actions e instalada y probada de extremo a extremo.
+- **Siguientes pasos opcionales (futuro):**
+  - Compilar variante 32-bit (`armv7`) de `LegacyNotes` para instalarla también en el **iPad mini 1 (iOS 9.3.5)** vía Theos + SDK 9.3.
 
 ## 5. Reglas de Trabajo del Usuario
 1. Instrucciones paso a paso detalladas (especificar PowerShell, rutas y herramientas).
