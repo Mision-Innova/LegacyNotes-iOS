@@ -7,6 +7,7 @@ from __future__ import annotations
 import gc
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
@@ -15,7 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse
 from faster_whisper import WhisperModel
 
@@ -30,7 +31,9 @@ WHISPER_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 WHISPER_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8")
 IDLE_UNLOAD_SECONDS = int(os.getenv("IDLE_UNLOAD_SECONDS", "120"))
 
-app = FastAPI(title="iOS Legacy Notes & Voice Server", version="1.1.0")
+SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+
+app = FastAPI(title="iOS Legacy Notes & Voice Server", version="1.2.0")
 
 _model: WhisperModel | None = None
 _model_lock = threading.Lock()
@@ -71,6 +74,13 @@ def get_model() -> WhisperModel:
         return _model
 
 
+def slugify_title(title: str) -> str:
+    """Convierte un titulo en un sufijo seguro para el nombre de archivo."""
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", title.strip(), flags=re.ASCII)
+    clean = re.sub(r"_+", "_", clean).strip("_")
+    return clean[:48]
+
+
 def convert_to_wav_16k(src_path: Path, dst_path: Path) -> None:
     """Convierte cualquier audio (.m4a, .caf, .mp3, etc.) a WAV mono 16 kHz con ffmpeg."""
     cmd = [
@@ -98,11 +108,13 @@ def save_note_record(
     audio_filename: str | None = None,
     image_filename: str | None = None,
     duration_sec: float | None = None,
+    title: str = "",
 ) -> dict[str, Any]:
     """Guarda metadatos y texto de la nota una sola vez en JSON y TXT."""
     created_at = datetime.now().isoformat(timespec="seconds")
     record: dict[str, Any] = {
         "id": note_id,
+        "title": title,
         "created_at": created_at,
         "device": device_name,
         "text": text,
@@ -217,6 +229,45 @@ async def save_note(
     return {"ok": True, "note": record}
 
 
+@app.post("/notes/{note_id}/rename")
+def rename_note(note_id: str, payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Actualiza el titulo de una conversacion manteniendo su marca de tiempo en el archivo."""
+    if not SAFE_ID_RE.match(note_id):
+        raise HTTPException(status_code=400, detail="ID invalido.")
+
+    old_json = NOTES_DIR / f"{note_id}.json"
+    if not old_json.exists():
+        raise HTTPException(status_code=404, detail="Nota no encontrada.")
+
+    new_title = str(payload.get("title", "")).strip()
+    record = json.loads(old_json.read_text(encoding="utf-8"))
+
+    # Conserva el prefijo YYYYMMDD_HHMMSS_hex6 y anade o actualiza el slug del nombre
+    parts = note_id.split("_")
+    base_prefix = "_".join(parts[:3]) if len(parts) >= 3 else note_id
+    slug = slugify_title(new_title)
+    new_id = f"{base_prefix}_{slug}" if slug else base_prefix
+
+    record["id"] = new_id
+    record["title"] = new_title
+
+    old_txt = NOTES_DIR / f"{note_id}.txt"
+    new_json = NOTES_DIR / f"{new_id}.json"
+    new_txt = NOTES_DIR / f"{new_id}.txt"
+
+    new_json.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    if old_json != new_json and old_json.exists():
+        old_json.unlink()
+
+    if old_txt.exists():
+        if old_txt != new_txt:
+            old_txt.replace(new_txt)
+    else:
+        new_txt.write_text(record.get("text", ""), encoding="utf-8")
+
+    return {"ok": True, "note": record}
+
+
 @app.get("/notes")
 def list_notes() -> dict[str, Any]:
     """Lista todas las notas y transcripciones guardadas (mas recientes primero)."""
@@ -231,7 +282,7 @@ def list_notes() -> dict[str, Any]:
 
 @app.get("/", response_class=HTMLResponse)
 def dashboard() -> str:
-    """Interfaz web simple para probar subida/transcripcion y revisar notas desde el PC o iOS."""
+    """Interfaz web con listado colapsable, renombrado con marca de tiempo y boton de copiar."""
     return """<!doctype html>
 <html lang="es">
 <head>
@@ -239,35 +290,119 @@ def dashboard() -> str:
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Notas y Transcripcion Local</title>
   <style>
-    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 780px; margin: 24px auto; padding: 0 16px; background: #f5f7fa; color: #111; }
-    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 16px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
-    button { background: #2563eb; color: #fff; border: 0; padding: 10px 16px; border-radius: 8px; font-size: 15px; cursor: pointer; }
-    pre { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #e2e8f0; }
-    .meta { color: #64748b; font-size: 13px; margin-bottom: 6px; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #f5f7fa; color: #1e293b; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .btn { background: #12B7A4; color: #fff; border: 0; padding: 7px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .btn-sec { background: #475569; }
+    .btn-ren { background: #BDB7DB; color: #1e1b4b; }
+    .btn-tog { background: #f1f5f9; color: #334155; font-size: 14px; padding: 6px 10px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .title-wrap { flex: 1; min-width: 0; }
+    .title { font-size: 15px; font-weight: 600; color: #0f172a; word-break: break-word; }
+    .meta { color: #64748b; font-size: 12px; margin-top: 2px; }
+    .actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .body { display: none; margin-top: 12px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+    .body.open { display: block; }
+    pre { white-space: pre-wrap; background: #f8fafc; padding: 12px; border-radius: 8px; border: 1px solid #BDB7DB; margin: 0; font-family: inherit; font-size: 14px; line-height: 1.5; }
   </style>
 </head>
 <body>
-  <h2>Servidor Local de Notas y Transcripcion</h2>
+  <h2>Notas y Transcripciones</h2>
   <div class="card">
-    <form id="uploadForm">
+    <form id="uploadForm" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
       <input type="file" name="audio" accept="audio/*" required>
-      <button type="submit">Transcribir audio</button>
+      <button class="btn" type="submit">Transcribir audio</button>
+      <span id="status" style="font-size:13px;color:#64748b;"></span>
     </form>
-    <p id="status"></p>
   </div>
   <div id="notes"></div>
   <script>
+    const openIds = new Set();
+    let notesCache = [];
+
+    function esc(s) {
+      return (s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function renderNotes() {
+      const box = document.getElementById('notes');
+      box.innerHTML = notesCache.map((n, idx) => {
+        const isOpen = openIds.has(n.id);
+        const label = n.title ? `${n.created_at.replace('T', ' ')} · ${n.title}` : `${n.created_at.replace('T', ' ')} · Sin titulo`;
+        const meta = `${n.device || 'iOS'}${n.duration_sec ? ' · ' + n.duration_sec + 's' : ''} · ${n.id}.txt`;
+        return `
+          <div class="card">
+            <div class="row">
+              <div class="title-wrap">
+                <div class="title">${esc(label)}</div>
+                <div class="meta">${esc(meta)}</div>
+              </div>
+              <div class="actions">
+                <button class="btn btn-ren" onclick="renameNote(${idx})">Nombre</button>
+                <button class="btn btn-sec" id="cp-${idx}" onclick="copyNote(${idx})">Copiar</button>
+                <button class="btn btn-tog" onclick="toggleNote('${n.id}')">${isOpen ? '▲' : '▼'}</button>
+              </div>
+            </div>
+            <div class="body ${isOpen ? 'open' : ''}">
+              <pre>${esc(n.text || '(Solo imagen)')}</pre>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     async function loadNotes() {
       const res = await fetch('/notes');
       const data = await res.json();
-      const box = document.getElementById('notes');
-      box.innerHTML = data.notes.map(n => `
-        <div class="card">
-          <div class="meta">${n.created_at} · ${n.device}${n.duration_sec ? ' · ' + n.duration_sec + 's' : ''}</div>
-          <pre>${(n.text || '(Solo imagen)').replace(/</g, '&lt;')}</pre>
-        </div>
-      `).join('');
+      notesCache = data.notes || [];
+      renderNotes();
     }
+
+    function toggleNote(id) {
+      if (openIds.has(id)) openIds.delete(id);
+      else openIds.add(id);
+      renderNotes();
+    }
+
+    async function copyNote(idx) {
+      const text = notesCache[idx]?.text || '';
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      const btn = document.getElementById(`cp-${idx}`);
+      if (btn) {
+        btn.textContent = '¡Copiado!';
+        setTimeout(() => { btn.textContent = 'Copiar'; }, 1200);
+      }
+    }
+
+    async function renameNote(idx) {
+      const n = notesCache[idx];
+      if (!n) return;
+      const newTitle = prompt('Nombre para complementar esta conversacion:', n.title || '');
+      if (newTitle === null) return;
+      const res = await fetch(`/notes/${encodeURIComponent(n.id)}/rename`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: newTitle })
+      });
+      const data = await res.json();
+      if (data.ok) {
+        if (openIds.has(n.id)) {
+          openIds.delete(n.id);
+          openIds.add(data.note.id);
+        }
+        await loadNotes();
+      }
+    }
+
     document.getElementById('uploadForm').onsubmit = async (e) => {
       e.preventDefault();
       document.getElementById('status').textContent = 'Transcribiendo...';
