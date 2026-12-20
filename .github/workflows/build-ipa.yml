@@ -1,0 +1,51 @@
+ name: Build LegacyNotes IPA
+
+    on:
+      workflow_dispatch:
+      push:
+        paths:
+          - "ios_app/**"
+          - ".github/workflows/build-ipa.yml"
+
+    jobs:
+      build-ios:
+        runs-on: macos-latest
+        steps:
+          - name: Checkout repository
+            uses: actions/checkout@v4
+
+          - name: Install XcodeGen
+            run: brew install xcodegen
+
+          - name: Generate Xcode project
+            working-directory: ios_app
+            run: xcodegen generate
+
+          - name: Build unsigned app (arm64)
+            working-directory: ios_app
+            run: |
+              xcodebuild \
+                -project LegacyNotes.xcodeproj \
+                -scheme LegacyNotes \
+                -configuration Release \
+                -sdk iphoneos \
+                -arch arm64 \
+                CODE_SIGN_IDENTITY="" \
+                CODE_SIGNING_REQUIRED=NO \
+                CODE_SIGNING_ALLOWED=NO \
+                CONFIGURATION_BUILD_DIR=build \
+                build
+
+          - name: Package IPA
+            working-directory: ios_app
+            run: |
+              mkdir -p ipa_out/Payload
+              cp -r build/LegacyNotes.app ipa_out/Payload/
+              cd ipa_out
+              zip -r ../LegacyNotes-arm64.ipa Payload
+
+          - name: Upload IPA artifact
+            uses: actions/upload-artifact@v4
+            with:
+              name: LegacyNotes-arm64-ipa
+              path: ios_app/LegacyNotes-arm64.ipa
