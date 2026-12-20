@@ -10,7 +10,7 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
 @property (strong, nonatomic) UILabel *statusLabel;
 @property (strong, nonatomic) UIButton *recordButton;
 @property (strong, nonatomic) UIButton *transcribeButton;
-@property (strong, nonatomic) UIButton *copyButton;
+@property (strong, nonatomic) UIButton *copyTextButton;
 @property (strong, nonatomic) UIButton *sendNoteButton;
 @property (strong, nonatomic) UIButton *clearButton;
 @property (strong, nonatomic) UISegmentedControl *modeSegment;
@@ -63,8 +63,8 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     self.transcribeButton = [self makeButtonWithTitle:@"Transcribir" color:[UIColor colorWithRed:0.0 green:0.48 blue:1.0 alpha:1.0]];
     [self.transcribeButton addTarget:self action:@selector(transcribeAudio) forControlEvents:UIControlEventTouchUpInside];
 
-    self.copyButton = [self makeButtonWithTitle:@"Copiar" color:[UIColor colorWithRed:0.35 green:0.35 blue:0.4 alpha:1.0]];
-    [self.copyButton addTarget:self action:@selector(copyText) forControlEvents:UIControlEventTouchUpInside];
+    self.copyTextButton = [self makeButtonWithTitle:@"Copiar" color:[UIColor colorWithRed:0.35 green:0.35 blue:0.4 alpha:1.0]];
+    [self.copyTextButton addTarget:self action:@selector(copyText) forControlEvents:UIControlEventTouchUpInside];
 
     self.sendNoteButton = [self makeButtonWithTitle:@"Guardar Nota" color:[UIColor colorWithRed:0.16 green:0.65 blue:0.27 alpha:1.0]];
     [self.sendNoteButton addTarget:self action:@selector(sendNote) forControlEvents:UIControlEventTouchUpInside];
@@ -79,7 +79,7 @@ static NSString * const kDefaultServerURL = @"http://192.168.1.8:8000";
     row1.translatesAutoresizingMaskIntoConstraints = NO;
     [self.view addSubview:row1];
 
-    UIStackView *row2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.copyButton, self.sendNoteButton, self.clearButton]];
+    UIStackView *row2 = [[UIStackView alloc] initWithArrangedSubviews:@[self.copyTextButton, self.sendNoteButton, self.clearButton]];
     row2.axis = UILayoutConstraintAxisHorizontal;
     row2.distribution = UIStackViewDistributionFillEqually;
     row2.spacing = 8.0;
